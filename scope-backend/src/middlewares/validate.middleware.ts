@@ -10,13 +10,13 @@ export const validate = (schema: ZodTypeAny) => {
         params: req.params,
       });
       next();
-    } catch (error: any) {
+    } catch (error) {
       if (error instanceof ZodError) {
         res.status(400).json({
           message: 'Validation failed',
-          errors: (error as any).errors.map((err: any) => ({
-            field: err.path.join('.'),
-            message: err.message,
+          errors: error.issues.map((issue) => ({
+            field: issue.path.join('.'),
+            message: issue.message,
           })),
         });
         return;

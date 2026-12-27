@@ -15,7 +15,7 @@ export const registerSchema = z.object({
       .string()
       .min(2, { message: 'Name must be at least 2 characters long' })
       .max(100, { message: 'Name must not exceed 100 characters' }),
-    role: z.enum(['STUDENT', 'PROFESSOR']).optional(),
+    role: z.enum(['STUDENT', 'INSTRUCTOR']).optional(),
   }),
 });
 

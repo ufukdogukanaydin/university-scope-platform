@@ -38,6 +38,25 @@ interface Category {
   createdDate: string;
 }
 
+interface ApiCategory {
+  id: string;
+  name: string;
+  createdAt: string;
+}
+
+const CATEGORIES_URL = `${process.env.NEXT_PUBLIC_API_URL}/api/admin/categories`;
+
+const toCategory = (category: ApiCategory): Category => ({
+  id: category.id,
+  name: category.name,
+  createdDate: new Date(category.createdAt).toLocaleDateString("en-US", { month: "long", day: "numeric", year: "numeric" })
+});
+
+const authHeaders = () => ({
+  "Content-Type": "application/json",
+  Authorization: `Bearer ${localStorage.getItem("token") ?? ""}`
+});
+
 export default function AdminDashboard() {
   const router = useRouter();
   const [showCreateModal, setShowCreateModal] = useState(false);
@@ -69,13 +88,23 @@ export default function AdminDashboard() {
     onlineUsers: 42
   };
 
-  // Categories state
-  const [categories, setCategories] = useState<Category[]>([
-    { id: "1", name: "TÜBİTAK", createdDate: "Jan 10, 2026" },
-    { id: "2", name: "Teknofest", createdDate: "Jan 10, 2026" },
-    { id: "3", name: "Course", createdDate: "Jan 10, 2026" },
-    { id: "4", name: "Research", createdDate: "Feb 15, 2026" },
-  ]);
+  // Categories are loaded from the backend, so that edits use real database ids
+  const [categories, setCategories] = useState<Category[]>([]);
+
+  useEffect(() => {
+    const loadCategories = async () => {
+      try {
+        const res = await fetch(CATEGORIES_URL);
+        if (!res.ok) throw new Error(`Request failed with status ${res.status}`);
+        const data: { categories: ApiCategory[] } = await res.json();
+        setCategories(data.categories.map(toCategory));
+      } catch (err) {
+        console.error(err);
+        toast.error("Could not load categories");
+      }
+    };
+    loadCategories();
+  }, []);
 
   // Announcement state
   const [announcements, setAnnouncements] = useState<Announcement[]>([
@@ -205,67 +234,86 @@ export default function AdminDashboard() {
     });
   };
 
-  const handleCreateCategory = () => {
-    if (!newCategoryName) {
-      toast.error("Please enter a category name");
-      return;
-    }
-
-    const category: Category = {
-      id: Date.now().toString(),
-      name: newCategoryName,
-      createdDate: new Date().toLocaleDateString('en-US', { month: 'long', day: 'numeric', year: 'numeric' })
-    };
-
-    setCategories([category, ...categories]);
-    setShowCategoryModal(false);
-    setNewCategoryName("");
-    
-    toast.success("Category Created!", {
-      description: "The category has been added successfully.",
-      duration: 4000,
-      className: "bg-blue-500/90 backdrop-blur-xl text-white border-blue-400/50"
-    });
-  };
-
-  const handleUpdateCategory = async () => {
-    if (!editingCategory || !editCategoryName) {
+  const handleCreateCategory = async () => {
+    const name = newCategoryName.trim();
+    if (!name) {
       toast.error("Please enter a category name");
       return;
     }
 
     try {
-      const token = localStorage.getItem("token");
-      const res = await fetch(`${process.env.NEXT_PUBLIC_API_URL}/api/categories/${currentCategoryId}`, {
-        method: "PUT",
-        headers: {
-          "Content-Type": "application/json",
-          ...(token ? { "Authorization": `Bearer ${token}` } : {})
-        },
-        body: JSON.stringify({ name: editCategoryName }),
+      const res = await fetch(CATEGORIES_URL, {
+        method: "POST",
+        headers: authHeaders(),
+        body: JSON.stringify({ name }),
       });
-      
-      const currentCategoryId = editingCategory.id;
-      setCategories(categories.map(c => c.id === currentCategoryId ? { ...c, name: editCategoryName } : c));
+      if (!res.ok) throw new Error(`Request failed with status ${res.status}`);
+      const data: { category: ApiCategory } = await res.json();
+
+      setCategories(prev => [toCategory(data.category), ...prev]);
+      setShowCategoryModal(false);
+      setNewCategoryName("");
+
+      toast.success("Category Created!", {
+        description: "The category has been added successfully.",
+        duration: 4000,
+        className: "bg-blue-500/90 backdrop-blur-xl text-white border-blue-400/50"
+      });
+    } catch (err) {
+      console.error(err);
+      toast.error("Failed to create category");
+    }
+  };
+
+  const handleUpdateCategory = async () => {
+    const name = editCategoryName.trim();
+    if (!editingCategory || !name) {
+      toast.error("Please enter a category name");
+      return;
+    }
+
+    try {
+      const res = await fetch(`${CATEGORIES_URL}/${editingCategory.id}`, {
+        method: "PUT",
+        headers: authHeaders(),
+        body: JSON.stringify({ name }),
+      });
+      if (!res.ok) throw new Error(`Request failed with status ${res.status}`);
+      const data: { category: ApiCategory } = await res.json();
+
+      setCategories(prev => prev.map(c => c.id === data.category.id ? toCategory(data.category) : c));
       setShowEditCategoryModal(false);
       setEditingCategory(null);
       setEditCategoryName("");
-      
-      if (res.ok) {
-        toast.success("Category Updated!", {
-          duration: 3000,
-          className: "bg-blue-500/90 backdrop-blur-xl text-white border-blue-400/50"
-        });
-      } else {
-        toast.success("Category Updated (Local Only)", {
-          description: "Could not sync with backend.",
-          duration: 3000,
-          className: "bg-yellow-500/90 backdrop-blur-xl text-white border-yellow-400/50"
-        });
-      }
+
+      toast.success("Category Updated!", {
+        duration: 3000,
+        className: "bg-blue-500/90 backdrop-blur-xl text-white border-blue-400/50"
+      });
     } catch (err) {
       console.error(err);
       toast.error("Failed to update category");
+    }
+  };
+
+  const handleDeleteCategory = async (categoryId: string) => {
+    try {
+      const res = await fetch(`${CATEGORIES_URL}/${categoryId}`, {
+        method: "DELETE",
+        headers: authHeaders(),
+      });
+      if (!res.ok) throw new Error(`Request failed with status ${res.status}`);
+
+      setCategories(prev => prev.filter(c => c.id !== categoryId));
+      toast.success("Category Deleted!", {
+        duration: 3000,
+        className: "bg-red-500/90 backdrop-blur-xl text-white border-red-400/50"
+      });
+    } catch (err) {
+      console.error(err);
+      toast.error("Failed to delete category", {
+        description: "It might be in use by existing projects."
+      });
     }
   };
 
@@ -593,13 +641,7 @@ export default function AdminDashboard() {
                       <Pencil className="w-4 h-4 text-blue-300" strokeWidth={2} />
                     </button>
                     <button
-                      onClick={() => {
-                        setCategories(categories.filter(c => c.id !== category.id));
-                        toast.success("Category Deleted!", {
-                          duration: 3000,
-                          className: "bg-red-500/90 backdrop-blur-xl text-white border-red-400/50"
-                        });
-                      }}
+                      onClick={() => handleDeleteCategory(category.id)}
                       className="w-8 h-8 bg-red-500/20 hover:bg-red-500/30 border border-red-400/30 rounded-full flex items-center justify-center transition-all opacity-0 group-hover:opacity-100"
                     >
                       <X className="w-4 h-4 text-red-300" strokeWidth={2} />
